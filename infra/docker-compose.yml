@@ -1,0 +1,73 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: emergency_postgres
+    environment:
+      POSTGRES_DB: emergency_incident_db
+      POSTGRES_USER: emergency_user
+      POSTGRES_PASSWORD: emergency_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U emergency_user -d emergency_incident_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  responder-service:
+    container_name: responder_service
+    build: ../responder-service
+    depends_on:
+      postgres:
+          condition: service_healthy
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/emergency_incident_db
+      SPRING_DATASOURCE_USERNAME: emergency_user
+      SPRING_DATASOURCE_PASSWORD: emergency_pass
+
+  incident-service:
+    container_name: incident_service
+    build: ../incident-service
+    depends_on:
+      postgres:
+           condition: service_healthy
+      responder-service:
+           condition: service_started
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/emergency_incident_db
+      SPRING_DATASOURCE_USERNAME: emergency_user
+      SPRING_DATASOURCE_PASSWORD: emergency_pass
+      RESPONDER_SERVICE_BASE_URL: http://responder-service:8082
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+volumes:
+  pgdata:
+
+
+
